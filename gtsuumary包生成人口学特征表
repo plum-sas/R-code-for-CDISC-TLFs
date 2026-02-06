@@ -109,7 +109,7 @@ demographic_summary2 <- demographic_summary |>
       )
   )
 demographic_summary2
-# 自定义表头 总计 和 各组别名称
+# 自定义表头 总计 和 各组别名称 
 # 获取分组变量信息
 trt <- as.factor(df$TRT01AN)
 group_levels <- levels(trt)
@@ -119,13 +119,6 @@ n_groups <- length(group_levels)
 adsl <- filter(df,FASFL == "Y")
 n_total <- nrow(adsl)
   
-# 计算各分组样本量
-if (!is.null(by_var)) {
-    group_counts <- adsl %>%
-      dplyr::group_by(!!sym(TRT01AN)) %>%
-      dplyr::summarize(n = n()) %>%
-      dplyr::ungroup()
-  }
 # 创建修改列表
 header_mods <- list(
   label=" ",
@@ -135,75 +128,16 @@ for (i in seq_len(n_groups)) {
   header_mods[[paste0("stat_", i)]] <- paste0("**", group_levels[i], " mg/kg**")
 }
 
-
-for (i in seq_len(n_groups)) {
-    group_name <- paste0("**", group_levels[i], " mg/kg"," (N=", sum(trt == group_levels[i]), ")**")
-    stat_name <- paste0("stat_", i)
-    header_mods[[stat_name]] <- group_name
-  }
-
 demographic_summary3 <- demographic_summary2 |>
   modify_header(
     !!!header_mods
   )
 demographic_summary3
-#将结果输出为rtf文件
-install.packages("flextable")
-library(flextable)
-library(officer)
-#输出横向rtf文件
-# 转换为 flextable 进行更多格式控制
-tbl_flex <- demographic_summary3 %>%
-  as_flex_table() %>%
-  # 设置全局字体
-  font(fontname = "Times New Roman", part = "all") %>%
-  # 设置字体大小
-  fontsize(size = 10, part = "all") %>%
-  # 设置表格宽度为自适应
-  autofit() %>%
-  # 添加边框
-# 清除所有边框
-  border_remove() %>%
-  # 三线表格式
-  # 1. 顶部粗线（1.5磅）
-  hline_top(part = "all", border = fp_border(width = 1.5, color = "black")) %>%
-  # 2. 表头底部线（0.75磅）
-  hline_bottom(part = "header", border = fp_border(width = 0.75, color = "black")) %>%
-  # 3. 表格底部粗线（1.5磅）
-  hline_bottom(part = "body", border = fp_border(width = 1.5, color = "black")) %>%
-   # 表头文字加粗
-  bold(part = "header") %>%
-  # 设置对齐方式
-  align(align = "center", part = "header") %>%
-  #align(align = "left", part = "body", j = 1) %>%  # 第一列左对齐
-  align(align = "center", part = "body", j = 2:6) %>%  # 数据列居中对齐
-  # 设置标题格式
-  set_caption(
-    caption = as_paragraph(
-      as_chunk("表1. 患者基线特征", 
-               props = fp_text_default(font.size = 12, bold = TRUE))
-    ),
-    align_with_table = TRUE
-  ) %>%
-  # 设置页边距
-  padding(padding = 3, part = "all") %>%
-  # 设置行高
-  height(height = 0.3, part = "body")
-
-# 保存为 RTF
-save_as_rtf(
-  tbl_flex,
-  path = "E:/R/output/人口学特征表.rtf",
-  pr_section = prop_section(
-    page_size = page_size(orient = "landscape", width = 11.7, height = 8.3),
-    page_margins = page_mar(bottom = 1, top = 1, right = 1, left = 1)
-  )
-)
 
 
-
-
-# 方法3：创建通用函数自动添加样本量
+#=================优化代码，创建通用函数自动添加样本量=================#
+# 创建通用函数自动添加样本量
+# 计算总计样本量
 add_n_to_headers <- function(tbl_summary_obj) {
   # 获取原始数据
   data <- tbl_summary_obj$inputs$data
@@ -214,29 +148,38 @@ add_n_to_headers <- function(tbl_summary_obj) {
   
   # 计算各分组样本量
   if (!is.null(by_var)) {
-    group_counts <- data %>%
-      dplyr::group_by(!!sym(by_var)) %>%
-      dplyr::summarize(n = n()) %>%
-      dplyr::ungroup()
-    
-    # 获取分组水平
+    # 确保分组变量是因子，获取水平
+    data[[by_var]] <- as.factor(data[[by_var]])
     group_levels <- levels(data[[by_var]])
     
-    # 创建修改列表
+    # 计算各组样本量
+    group_counts <- data %>%
+      dplyr::group_by(.data[[by_var]]) %>%
+      dplyr::summarize(n = dplyr::n(), .groups = "drop")
+    
+    # 创建修改列表 - 只修改统计列，保留 label 列
     header_mods <- list(
-      label = "",
-      stat_0 = glue::glue("**总计 (N = {n_total})**")
+      label="",
+      stat_0 = glue::glue("**总计 **\n** (N = {n_total})**")
     )
+    
     # 为每个分组添加样本量
     for (i in seq_along(group_levels)) {
       n_group <- group_counts$n[group_counts[[by_var]] == group_levels[i]]
-      #group_name <- paste0("**", group_levels[i], " mg/kg"," (N=", n_group[i], ")**")
-      #group_name <- paste0("**", group_levels[i], " mg/kg","(N = {n_group})**")
-      #stat_name <- paste0("stat_", i)
-      #header_mods[[stat_name]] <- group_name
-      header_mods[[paste0("stat_", i)]] <- glue::glue("**{group_levels[i]} mg/kg (N = {n_group})**")
+      
+      # 判断是否为安慰剂组，决定是否添加 mg/kg 后缀
+      if (group_levels[i] == "Placebo" || 
+          tolower(group_levels[i]) == "placebo" ||
+          grepl("安慰剂", group_levels[i], fixed = TRUE)) {
+        group_name <- glue::glue("**{group_levels[i]} **\n** (N = {n_group})**")
+      } else {
+        group_name <- glue::glue("**{group_levels[i]} mg/kg **\n** (N = {n_group})**")
+      }
+      
+      stat_name <- paste0("stat_", i)
+      header_mods[[stat_name]] <- group_name
     }
-
+    
     # 应用修改
     tbl_summary_obj <- tbl_summary_obj %>%
       modify_header(!!!header_mods)
@@ -295,6 +238,68 @@ demographic_summary <-
   add_n_to_headers()
 
 demographic_summary
-data <- demographic_summary$inputs$data
-by_var <- demographic_summary$inputs$by
-group_levels <- levels(data[[by_var]])
+
+# 自定义替换特定字符串 0% - 0 100% - 100
+demographic_summary2 <- demographic_summary |>
+  modify_table_body(
+    ~ .x |>
+      mutate(
+        # 将 "100%" 替换为 "100"
+        across(where(is.character), ~ gsub("100%", "100", .x)),
+        # 将 "0 (0%)" 替换为 "0"
+        across(where(is.character), ~ gsub("0 \\(0%\\)", "0", .x))
+      )
+  )
+
+#将结果输出为rtf文件
+#install.packages("flextable")
+library(flextable)
+library(officer)
+#输出横向rtf文件
+# 转换为 flextable 进行更多格式控制
+tbl_flex <- demographic_summary2 %>%
+  as_flex_table() %>%
+  # 设置全局字体
+  font(fontname = "Times New Roman", part = "all") %>%
+  # 设置字体大小
+  fontsize(size = 10, part = "all") %>%
+  # 设置表格宽度为自适应
+  autofit() %>%
+  # 添加边框
+# 清除所有边框
+  border_remove() %>%
+  # 三线表格式
+  # 1. 顶部粗线（1.5磅）
+  hline_top(part = "all", border = fp_border(width = 1.5, color = "black")) %>%
+  # 2. 表头底部线（0.75磅）
+  hline_bottom(part = "header", border = fp_border(width = 0.75, color = "black")) %>%
+  # 3. 表格底部粗线（1.5磅）
+  hline_bottom(part = "body", border = fp_border(width = 1.5, color = "black")) %>%
+   # 表头文字加粗
+  bold(part = "header") %>%
+  # 设置对齐方式
+  align(align = "center", part = "header") %>%
+  #align(align = "left", part = "body", j = 1) %>%  # 第一列左对齐
+  align(align = "center", part = "body", j = 2:6) %>%  # 数据列居中对齐
+  # 设置标题格式
+  set_caption(
+    caption = as_paragraph(
+      as_chunk("表1. 患者基线特征", 
+               props = fp_text_default(font.size = 12, bold = TRUE))
+    ),
+    align_with_table = TRUE
+  ) %>%
+  # 设置页边距
+  padding(padding = 3, part = "all") %>%
+  # 设置行高
+  height(height = 0.3, part = "body")
+
+# 保存为 RTF
+save_as_rtf(
+  tbl_flex,
+  path = "E:/R/output/人口学基线特征表.rtf",
+  pr_section = prop_section(
+    page_size = page_size(orient = "landscape", width = 11.7, height = 8.3),
+    page_margins = page_mar(bottom = 1, top = 1, right = 1, left = 1)
+  )
+)
