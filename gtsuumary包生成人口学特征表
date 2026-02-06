@@ -1,0 +1,300 @@
+#=============gtsuumary包生成人口学特征表===========#
+# Data source         : SKB518-I-01 ADSL.sas7bdat
+# Code Name           : t-adsl-demo-fas                            
+# Date Created        : 2026-02-05                          
+# Programmer          : 李寒梅                                
+# Function            : 生成人口学特征表
+# ================================================#                
+
+#install.packages("gtsummary")  # Install gtsummary package for data visualization
+library(gtsummary)  # Load gtsummary package
+library(haven)
+library(dplyr)
+library(stringr)
+# Read the dataset
+df <- read_sas("Z:/prog/01_projects/SKB518/csr/SKB518-I-01/04_production/02_adam/output/adsl.sas7bdat")
+# Create a summary table of demographic variables
+demographic_summary <- 
+  df |> filter(FASFL == "Y") %>%
+  select(AGE, AGEGR1, SEX, RACE, ETHNICC, HEIGHTBL, WEIGHTBL, BMIBL,TRT01AN) %>%
+  tbl_summary(
+    by = TRT01AN,  # group variable
+    statistic = list(
+          all_continuous2() ~ c(
+                                "{N_obs}",
+                                "{mean} ({sd})",
+                                "{median}",
+                                "{min}, {max}"),  # Mean and SD for continuous variables
+            all_categorical() ~ "{n} ({p}%)"),  # Count and percentage for categorical variables
+     type = list(AGE = "continuous2", HEIGHTBL = "continuous2", WEIGHTBL = "continuous2", BMIBL = "continuous2"),
+     digits = list(
+          all_continuous2() ~ c(0, 2, 3, 2, 1, 1),  # Decimal places for continuous variables
+          all_categorical() ~ c(0, 0)  ),# Decimal places for categorical variables
+     label = list(AGE ~ "年龄 (周岁)",
+                  AGEGR1 ~ "年龄组分类",
+                  SEX ~ "性别",
+                  RACE ~ "种族",
+                  ETHNICC ~ "民族",
+                  HEIGHTBL ~ "身高 (cm)",
+                  WEIGHTBL ~ "体重 (kg)",
+                  BMIBL ~ "BMI(kg/m2)"),  # Custom labels,
+      missing = "no"  # Exclude missing values
+  ) %>%
+  add_overall() %>% # Add overall summary column
+  add_stat_label(
+    label = list( 
+         all_continuous2() ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值")
+  ))
+demographic_summary
+
+# 如果要单独设置某个连续变量的统计量/小数位数，那么所有其他的连续变量都需要单独设置
+# 下面的代码是对上面代码的修改版本，单独设置了AGE, HEIGHTBL, WEIGHTBL, BMIBL的统计量和小数位数
+demographic_summary <- 
+  df |> 
+  filter(FASFL == "Y") |> 
+  select(AGE, AGEGR1, SEX, RACE, ETHNICC, HEIGHTBL, WEIGHTBL, BMIBL, TRT01AN) |> 
+  tbl_summary(
+    by = TRT01AN,
+    statistic = list(
+      AGE ~ c("{N_obs}", "{mean} ({sd})", "{median}","{min}, {max}"),
+      HEIGHTBL ~ c("{N_obs}", "{mean} ({sd})", "{median}", "{min}, {max}"),
+      WEIGHTBL ~ c("{N_obs}", "{mean} ({sd})", "{median}", "{min}, {max}"),
+      BMIBL ~ c("{N_obs}", "{mean} ({sd})", "{median}", "{min}, {max}"),
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    type = list(
+      AGE = "continuous2",
+      HEIGHTBL = "continuous2",
+      WEIGHTBL = "continuous2",
+      BMIBL = "continuous2"
+    ),
+    digits = list(
+      AGE ~ c(0, 1, 2, 1, 0, 0),                # 例数0位, 均数(标准差)1位, 最小最大0位
+      HEIGHTBL ~ c(0, 2, 3, 2, 1, 1),        # 例数0位, 均数(标准差)2位, 中位数2位, 最小最大1位
+      WEIGHTBL ~ c(0, 2, 3, 2, 1, 1),        # 例数0位, 均数(标准差)1位, 中位数1位, 最小最大1位
+      BMIBL ~ c(0, 2, 3, 2, 1, 1),           # 例数0位, 均数(标准差)2位, 中位数2位, 最小最大2位
+      all_categorical() ~ c(0, 0)      # 例数0位, 百分比1位
+    ),
+    label = list(
+      AGE ~ "年龄 (周岁)",
+      AGEGR1 ~ "年龄组分类",
+      SEX ~ "性别",
+      RACE ~ "种族",
+      ETHNICC ~ "民族",
+      HEIGHTBL ~ "身高 (cm)",
+      WEIGHTBL ~ "体重 (kg)",
+      BMIBL ~ "BMI(kg/m2)"
+    ),
+    missing = "no"
+  ) |>
+  add_overall() |> 
+  add_stat_label(
+    label = list( 
+      AGE ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值"),
+      HEIGHTBL ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值"),
+      WEIGHTBL ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值"),
+      BMIBL ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值")
+    )
+  )
+
+# 自定义替换特定字符串
+demographic_summary2 <- demographic_summary |>
+  modify_table_body(
+    ~ .x |>
+      mutate(
+        # 将 "100%" 替换为 "100"
+        across(where(is.character), ~ gsub("100%", "100", .x)),
+        # 将 "0 (0%)" 替换为 "0"
+        across(where(is.character), ~ gsub("0 \\(0%\\)", "0", .x))
+      )
+  )
+demographic_summary2
+# 自定义表头 总计 和 各组别名称
+# 获取分组变量信息
+trt <- as.factor(df$TRT01AN)
+group_levels <- levels(trt)
+n_groups <- length(group_levels)
+
+# 计算总计样本量
+adsl <- filter(df,FASFL == "Y")
+n_total <- nrow(adsl)
+  
+# 计算各分组样本量
+if (!is.null(by_var)) {
+    group_counts <- adsl %>%
+      dplyr::group_by(!!sym(TRT01AN)) %>%
+      dplyr::summarize(n = n()) %>%
+      dplyr::ungroup()
+  }
+# 创建修改列表
+header_mods <- list(
+  label=" ",
+  stat_0 = "**总计**"
+)
+for (i in seq_len(n_groups)) {
+  header_mods[[paste0("stat_", i)]] <- paste0("**", group_levels[i], " mg/kg**")
+}
+
+
+for (i in seq_len(n_groups)) {
+    group_name <- paste0("**", group_levels[i], " mg/kg"," (N=", sum(trt == group_levels[i]), ")**")
+    stat_name <- paste0("stat_", i)
+    header_mods[[stat_name]] <- group_name
+  }
+
+demographic_summary3 <- demographic_summary2 |>
+  modify_header(
+    !!!header_mods
+  )
+demographic_summary3
+#将结果输出为rtf文件
+install.packages("flextable")
+library(flextable)
+library(officer)
+#输出横向rtf文件
+# 转换为 flextable 进行更多格式控制
+tbl_flex <- demographic_summary3 %>%
+  as_flex_table() %>%
+  # 设置全局字体
+  font(fontname = "Times New Roman", part = "all") %>%
+  # 设置字体大小
+  fontsize(size = 10, part = "all") %>%
+  # 设置表格宽度为自适应
+  autofit() %>%
+  # 添加边框
+# 清除所有边框
+  border_remove() %>%
+  # 三线表格式
+  # 1. 顶部粗线（1.5磅）
+  hline_top(part = "all", border = fp_border(width = 1.5, color = "black")) %>%
+  # 2. 表头底部线（0.75磅）
+  hline_bottom(part = "header", border = fp_border(width = 0.75, color = "black")) %>%
+  # 3. 表格底部粗线（1.5磅）
+  hline_bottom(part = "body", border = fp_border(width = 1.5, color = "black")) %>%
+   # 表头文字加粗
+  bold(part = "header") %>%
+  # 设置对齐方式
+  align(align = "center", part = "header") %>%
+  #align(align = "left", part = "body", j = 1) %>%  # 第一列左对齐
+  align(align = "center", part = "body", j = 2:6) %>%  # 数据列居中对齐
+  # 设置标题格式
+  set_caption(
+    caption = as_paragraph(
+      as_chunk("表1. 患者基线特征", 
+               props = fp_text_default(font.size = 12, bold = TRUE))
+    ),
+    align_with_table = TRUE
+  ) %>%
+  # 设置页边距
+  padding(padding = 3, part = "all") %>%
+  # 设置行高
+  height(height = 0.3, part = "body")
+
+# 保存为 RTF
+save_as_rtf(
+  tbl_flex,
+  path = "E:/R/output/人口学特征表.rtf",
+  pr_section = prop_section(
+    page_size = page_size(orient = "landscape", width = 11.7, height = 8.3),
+    page_margins = page_mar(bottom = 1, top = 1, right = 1, left = 1)
+  )
+)
+
+
+
+
+# 方法3：创建通用函数自动添加样本量
+add_n_to_headers <- function(tbl_summary_obj) {
+  # 获取原始数据
+  data <- tbl_summary_obj$inputs$data
+  by_var <- tbl_summary_obj$inputs$by
+  
+  # 计算总计样本量
+  n_total <- nrow(data)
+  
+  # 计算各分组样本量
+  if (!is.null(by_var)) {
+    group_counts <- data %>%
+      dplyr::group_by(!!sym(by_var)) %>%
+      dplyr::summarize(n = n()) %>%
+      dplyr::ungroup()
+    
+    # 获取分组水平
+    group_levels <- levels(data[[by_var]])
+    
+    # 创建修改列表
+    header_mods <- list(
+      label = "",
+      stat_0 = glue::glue("**总计 (N = {n_total})**")
+    )
+    # 为每个分组添加样本量
+    for (i in seq_along(group_levels)) {
+      n_group <- group_counts$n[group_counts[[by_var]] == group_levels[i]]
+      #group_name <- paste0("**", group_levels[i], " mg/kg"," (N=", n_group[i], ")**")
+      #group_name <- paste0("**", group_levels[i], " mg/kg","(N = {n_group})**")
+      #stat_name <- paste0("stat_", i)
+      #header_mods[[stat_name]] <- group_name
+      header_mods[[paste0("stat_", i)]] <- glue::glue("**{group_levels[i]} mg/kg (N = {n_group})**")
+    }
+
+    # 应用修改
+    tbl_summary_obj <- tbl_summary_obj %>%
+      modify_header(!!!header_mods)
+  }
+  
+  return(tbl_summary_obj)
+}
+
+demographic_summary <- 
+  df |> 
+  filter(FASFL == "Y") |> 
+  select(AGE, AGEGR1, SEX, RACE, ETHNICC, HEIGHTBL, WEIGHTBL, BMIBL, TRT01AN) |> 
+  tbl_summary(
+    by = TRT01AN,
+    statistic = list(
+      AGE ~ c("{N_obs}", "{mean} ({sd})", "{median}","{min}, {max}"),
+      HEIGHTBL ~ c("{N_obs}", "{mean} ({sd})", "{median}", "{min}, {max}"),
+      WEIGHTBL ~ c("{N_obs}", "{mean} ({sd})", "{median}", "{min}, {max}"),
+      BMIBL ~ c("{N_obs}", "{mean} ({sd})", "{median}", "{min}, {max}"),
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    type = list(
+      AGE = "continuous2",
+      HEIGHTBL = "continuous2",
+      WEIGHTBL = "continuous2",
+      BMIBL = "continuous2"
+    ),
+    digits = list(
+      AGE ~ c(0, 1, 2, 1, 0, 0),                # 例数0位, 均数(标准差)1位, 最小最大0位
+      HEIGHTBL ~ c(0, 2, 3, 2, 1, 1),        # 例数0位, 均数(标准差)2位, 中位数2位, 最小最大1位
+      WEIGHTBL ~ c(0, 2, 3, 2, 1, 1),        # 例数0位, 均数(标准差)1位, 中位数1位, 最小最大1位
+      BMIBL ~ c(0, 2, 3, 2, 1, 1),           # 例数0位, 均数(标准差)2位, 中位数2位, 最小最大2位
+      all_categorical() ~ c(0, 0)      # 例数0位, 百分比1位
+    ),
+    label = list(
+      AGE ~ "年龄 (周岁)",
+      AGEGR1 ~ "年龄组分类",
+      SEX ~ "性别",
+      RACE ~ "种族",
+      ETHNICC ~ "民族",
+      HEIGHTBL ~ "身高 (cm)",
+      WEIGHTBL ~ "体重 (kg)",
+      BMIBL ~ "BMI(kg/m2)"
+    ),
+    missing = "no"
+  ) |>
+  add_overall() |> 
+  add_stat_label(
+    label = list( 
+      AGE ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值"),
+      HEIGHTBL ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值"),
+      WEIGHTBL ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值"),
+      BMIBL ~ c("例数", "平均数 (标准差)", "中位数", "最小值, 最大值")
+    )
+  ) |> 
+  add_n_to_headers()
+
+demographic_summary
+data <- demographic_summary$inputs$data
+by_var <- demographic_summary$inputs$by
+group_levels <- levels(data[[by_var]])
